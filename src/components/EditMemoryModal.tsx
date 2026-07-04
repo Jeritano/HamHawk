@@ -37,8 +37,12 @@ export function EditMemoryModal() {
   const save = () => {
     if (!Number.isFinite(hz)) return; // ignore partial/NaN frequency input
     if (!url.trim()) return; // a receiver needs a URL; don't silently restore the old one
+    // Re-fetch the LIVE receiver, not this render's rx: a favorite toggle (or any
+    // concurrent field change) landing while the modal is open must not be
+    // clobbered by a stale spread.
+    const live = useStore.getState().receivers.find((r) => r.id === rx.id) ?? rx;
     updateReceiver({
-      ...rx,
+      ...live,
       label: label.trim() || undefined,
       freq_hz: Math.round(hz),
       mode,

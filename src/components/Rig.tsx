@@ -143,9 +143,13 @@ export function Rig() {
                 stopAll();
                 return;
               }
-              // Power ON: start + listen to the active (or first) station.
-              const id = activeId || receivers[0]?.id;
-              if (id) togglePlay(id);
+              // Power ON: start + listen to the active (or first) station. Re-read
+              // live state — the render-time list can be stale if a receiver was
+              // just deleted — and never no-op silently.
+              const rxs = useStore.getState().receivers;
+              const live = (activeId && rxs.some((r) => r.id === activeId) && activeId) || rxs[0]?.id;
+              if (live) togglePlay(live);
+              else useStore.setState({ error: "No receivers — ADD a station first" });
             }}
           >
             <div className="led" />
@@ -162,7 +166,8 @@ export function Rig() {
                 title="Scan down"
                 onClick={() => {
                   if (!main) return;
-                  scanning && scanDir < 0 ? stopScan() : startScan(main.id, -1);
+                  if (scanning && scanDir < 0) stopScan();
+                  else startScan(main.id, -1);
                 }}
               >
                 ◀ DN
@@ -173,7 +178,8 @@ export function Rig() {
                 title="Scan up"
                 onClick={() => {
                   if (!main) return;
-                  scanning && scanDir > 0 ? stopScan() : startScan(main.id, 1);
+                  if (scanning && scanDir > 0) stopScan();
+                  else startScan(main.id, 1);
                 }}
               >
                 UP ▶
@@ -565,7 +571,11 @@ function DecodeRibbon() {
     setActive(rid);
     const running = (sessionStatus[rid] ?? "stopped") !== "stopped";
     const ok = running || (await startReceiver(rid));
-    if (ok) await setMonitor(rid);
+    // The receiver can be deleted during the await; re-check LIVE store state
+    // (not this render's closure) so MAIN can't land on a dead receiver.
+    if (ok && useStore.getState().receivers.some((r) => r.id === rid)) {
+      await setMonitor(rid);
+    }
   };
 
   return (
@@ -638,9 +648,10 @@ function ScopeView({ main, sub }: { main: ReceiverConfig | null; sub: ReceiverCo
 
 function TextView({ rx }: { rx: ReceiverConfig | null }) {
   const transcripts = useStore((s) => s.transcripts);
+  const rxId = rx?.id;
   const rows = useMemo(
-    () => (rx ? transcripts.filter((t) => t.receiver_id === rx.id) : []),
-    [transcripts, rx?.id],
+    () => (rxId ? transcripts.filter((t) => t.receiver_id === rxId) : []),
+    [transcripts, rxId],
   );
   if (!rx || rows.length === 0)
     return <div className="lcd-empty"><div>{rx ? "No decodes yet." : "No VFO."}</div></div>;

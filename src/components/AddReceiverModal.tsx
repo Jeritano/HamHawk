@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useStore, type Kind, type Lane } from "../state/store";
 import { VOICE_MODES, DIGITAL_MODES, BANDS } from "../lib/format";
+import { CATALOG_REGIONS } from "../lib/kiwicatalog";
 
 // Resolve a Broadcastify feed ID, listen-link, or full stream URL into a direct
 // stream URL. Free public feeds stream at broadcastify.cdnstream1.com/<id>.
@@ -31,6 +32,7 @@ export function AddReceiverModal() {
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
   const [antenna, setAntenna] = useState("");
+  const [region, setRegion] = useState("");
   const [mhz, setMhz] = useState("14.074");
   const [mode, setMode] = useState("usb");
   const [lane, setLane] = useState<Lane>("voice");
@@ -59,10 +61,12 @@ export function AddReceiverModal() {
       mode: isFeed ? "fm" : mode,
       lane: isFeed ? "voice" : lane,
       antenna: antenna.trim() || undefined,
+      region: region || undefined,
     });
     setUrl("");
     setLabel("");
     setAntenna("");
+    setRegion("");
   };
 
   return (
@@ -175,16 +179,27 @@ export function AddReceiverModal() {
             />
           </div>
           {!isFeed && (
-            <div>
-              <label className="fld">Antenna (optional)</label>
-              <input
-                className="input"
-                placeholder="e.g. Beverage 250m NE · Mini-Whip · 40m dipole"
-                value={antenna}
-                onChange={(e) => setAntenna(e.target.value)}
-              />
-              <div className="faint" style={{ fontSize: 11, marginTop: 4 }}>
-                Shown in the memory list so you can pick a station by its antenna.
+            <div className="grid2">
+              <div>
+                <label className="fld">Antenna (optional)</label>
+                <input
+                  className="input"
+                  placeholder="e.g. Beverage 250m NE"
+                  value={antenna}
+                  onChange={(e) => setAntenna(e.target.value)}
+                />
+                <div className="faint" style={{ fontSize: 11, marginTop: 4 }}>
+                  Shown in the memory list so you can pick a station by its antenna.
+                </div>
+              </div>
+              <div>
+                <label className="fld">Region (optional)</label>
+                <select className="input" value={region} onChange={(e) => setRegion(e.target.value)}>
+                  <option value="">—</option>
+                  {CATALOG_REGIONS.filter((r) => r !== "Any").map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
               </div>
             </div>
           )}

@@ -126,4 +126,33 @@ mod tests {
         // 3kHz of 6kHz Nyquist => ~half-way across the bins.
         assert!(peak > n_bins / 4 && peak < 3 * n_bins / 4, "peak bin {peak}");
     }
+
+    // Boundary behavior of the [-80,+24] dB -> 0..255 mapping: Waterfall.tsx
+    // indexes COLORMAP directly with these u8 values, so the clamps must hold.
+    #[test]
+    fn silence_maps_to_zero() {
+        let mut sg = Spectrogram::new(1024, 128);
+        let row = sg.push(&vec![0.0f32; 1024]).expect("row");
+        assert!(row.iter().all(|&v| v == 0), "silence must map to 0, got {:?}", row.iter().max());
+    }
+
+    #[test]
+    fn overdriven_tone_clamps_at_255_no_panic() {
+        let sr = 12000.0;
+        let mut sg = Spectrogram::new(1024, 128);
+        // Deliberately hot signal (beyond full scale) — must clamp, not overflow.
+        let samples: Vec<f32> = (0..1024)
+            .map(|i| (2.0 * std::f32::consts::PI * 3000.0 * i as f32 / sr).sin() * 4.0)
+            .collect();
+        let row = sg.push(&samples).expect("row");
+        let max = *row.iter().max().unwrap();
+        assert_eq!(max, 255, "hot tone should hit the ceiling exactly (clamped)");
+    }
+
+    #[test]
+    fn subnormal_input_flushes_to_zero() {
+        let mut sg = Spectrogram::new(1024, 128);
+        let row = sg.push(&vec![1e-38f32; 1024]).expect("row");
+        assert!(row.iter().all(|&v| v == 0));
+    }
 }

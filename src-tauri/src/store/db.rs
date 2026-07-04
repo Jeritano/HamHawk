@@ -25,10 +25,47 @@ impl Db {
         let _ = fs::create_dir_all(&dir);
         let _ = fs::create_dir_all(models_dir());
         let conn = Connection::open(dir.join("db.sqlite"))?;
+        // WAL: readers don't block the writer; also the real cure for any future
+        // contention on the single shared connection.
+        let _ = conn.query_row("PRAGMA journal_mode = WAL", [], |_r| Ok(()));
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         conn.execute_batch(include_str!("schema.sql"))?;
         Self::migrate(&conn)?;
+        Self::retention(&conn);
         Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    /// Startup retention. Without this all three time-series tables grow forever:
+    /// telemetry gets a row per active receiver every ~5s (write-only — nothing
+    /// reads it back), transcripts+FTS and alert hits append unbounded. Errors are
+    /// logged, never fatal — retention must not block launch.
+    fn retention(conn: &Connection) {
+        let now = chrono::Utc::now().timestamp_millis();
+        let day = 86_400_000i64;
+        // Telemetry: 30 days is generous for a table nothing reads.
+        if let Err(e) = conn.execute("DELETE FROM telemetry WHERE ts < ?1", params![now - 30 * day]) {
+            log::warn!("telemetry retention failed: {e}");
+        }
+        // Transcripts + FTS mirror: 90 days.
+        match conn.execute("DELETE FROM transcript WHERE ts_start < ?1", params![now - 90 * day]) {
+            Ok(n) if n > 0 => {
+                // External-content FTS5 can't see row deletes — rebuild the index.
+                if let Err(e) = conn.execute(
+                    "INSERT INTO transcript_fts(transcript_fts) VALUES('rebuild')",
+                    [],
+                ) {
+                    log::warn!("transcript_fts rebuild failed: {e}");
+                }
+                log::info!("retention: pruned {n} old transcripts");
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("transcript retention failed: {e}"),
+        }
+        if let Err(e) = conn.execute("DELETE FROM alert_hit WHERE ts_ms < ?1", params![now - 90 * day]) {
+            log::warn!("alert_hit retention failed: {e}");
+        }
+        // Reclaim space + refresh stats after bulk deletes (cheap when no-op).
+        let _ = conn.execute_batch("PRAGMA optimize;");
     }
 
     /// Additive, idempotent column migrations (the base schema runs every boot via

@@ -15,7 +15,7 @@ use crate::model::{RadioCtl, ReceiverConfig};
 use futures::{SinkExt, StreamExt};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
@@ -94,8 +94,8 @@ impl KiwiSDR {
         audio_tx: mpsc::Sender<AudioFrame>,
         telem_tx: mpsc::Sender<TelemetryFrame>,
         mut on_live: impl FnMut() + Send,
-        tune_rx: &mut mpsc::Receiver<u64>,
-        ctl_rx: &mut mpsc::Receiver<RadioCtl>,
+        tune_rx: &mut watch::Receiver<u64>,
+        ctl_rx: &mut watch::Receiver<Option<RadioCtl>>,
         // Last user-applied filter/RF-gain to re-apply after handshake (so a
         // reconnect doesn't silently revert the sliders).
         initial_ctl: Option<RadioCtl>,
@@ -171,6 +171,9 @@ impl KiwiSDR {
         // leaked keepalive task or half-open connection on stop/switch.
         let mut adpcm = ImaAdpcm::new();
         let mut keepalive = tokio::time::interval(Duration::from_secs(5));
+        // Disarm flags for the watch arms once their senders drop (see below).
+        let mut tune_open = true;
+        let mut ctl_open = true;
         let result = loop {
             tokio::select! {
                 _ = keepalive.tick() => {
@@ -178,10 +181,15 @@ impl KiwiSDR {
                         break Err(SourceError("connection closed".into()));
                     }
                 }
-                tuned = tune_rx.recv() => {
-                    if let Some(f) = tuned {
-                        // Live retune on the open socket (no reconnect). Keep the
-                        // current (possibly customized) passband, don't reset it.
+                // watch::changed() is cancel-safe; Err means the Session dropped the
+                // sender (teardown is imminent) — disarm the branch instead of spinning.
+                res = tune_rx.changed(), if tune_open => {
+                    if res.is_err() {
+                        tune_open = false;
+                    } else {
+                        // Live retune on the open socket (no reconnect); latest-wins.
+                        // Keep the current (possibly customized) passband.
+                        let f = *tune_rx.borrow_and_update();
                         cur_freq_khz = f as f64 / 1000.0;
                         let cmd = format!("SET mod={demod} low_cut={low_cut} high_cut={high_cut} freq={cur_freq_khz:.2}");
                         if write.send(Message::Text(cmd)).await.is_err() {
@@ -189,21 +197,29 @@ impl KiwiSDR {
                         }
                     }
                 }
-                ctl = ctl_rx.recv() => {
-                    if let Some(c) = ctl {
-                        // Live filter / RF-gain change. Apply only the provided fields,
-                        // re-sending the full mod line (carries freq + passband) and the
-                        // AGC line so a partial update can't desync the radio.
-                        if let Some(v) = c.low_cut { low_cut = v; }
-                        if let Some(v) = c.high_cut { high_cut = v; }
-                        if let Some(v) = c.agc { agc_on = v; }
-                        if let Some(v) = c.man_gain { man_gain = v.clamp(0, 120); }
-                        let modcmd = format!("SET mod={demod} low_cut={low_cut} high_cut={high_cut} freq={cur_freq_khz:.2}");
-                        let gaincmd = agc_line(agc_on, man_gain);
-                        if write.send(Message::Text(modcmd)).await.is_err()
-                            || write.send(Message::Text(gaincmd)).await.is_err()
-                        {
-                            break Err(SourceError("connection closed".into()));
+                res = ctl_rx.changed(), if ctl_open => {
+                    if res.is_err() {
+                        ctl_open = false;
+                    } else {
+                        // Latest merged filter/RF-gain snapshot. Re-send the full mod
+                        // line (carries freq + passband) plus the AGC line so a
+                        // partial update can't desync the radio.
+                        let c = ctl_rx.borrow_and_update().clone();
+                        if let Some(c) = c {
+                            if let Some(v) = c.low_cut { low_cut = v; }
+                            if let Some(v) = c.high_cut { high_cut = v; }
+                            if let Some(v) = c.agc { agc_on = v; }
+                            // AGC-on snapshots carry no man_gain — keep the default then.
+                            if let Some(v) = c.man_gain {
+                                man_gain = v.clamp(0, 120);
+                            }
+                            let modcmd = format!("SET mod={demod} low_cut={low_cut} high_cut={high_cut} freq={cur_freq_khz:.2}");
+                            let gaincmd = agc_line(agc_on, man_gain);
+                            if write.send(Message::Text(modcmd)).await.is_err()
+                                || write.send(Message::Text(gaincmd)).await.is_err()
+                            {
+                                break Err(SourceError("connection closed".into()));
+                            }
                         }
                     }
                 }
@@ -327,8 +343,8 @@ mod live_tests {
         };
         let (atx, mut arx) = mpsc::channel::<AudioFrame>(256);
         let (ttx, _trx) = mpsc::channel::<TelemetryFrame>(64);
-        let (_tune_tx, mut tune_rx) = mpsc::channel::<u64>(8);
-        let (_ctl_tx, mut ctl_rx) = mpsc::channel::<RadioCtl>(8);
+        let (_tune_tx, mut tune_rx) = watch::channel::<u64>(10_000_000);
+        let (_ctl_tx, mut ctl_rx) = watch::channel::<Option<RadioCtl>>(None);
         let sdr = KiwiSDR::new(&cfg.url).with_config(cfg);
         let stream = sdr.stream(atx, ttx, || println!("LIVE: configured, audio expected"), &mut tune_rx, &mut ctl_rx, None);
         tokio::pin!(stream);

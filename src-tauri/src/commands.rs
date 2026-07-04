@@ -193,7 +193,11 @@ pub fn download_model(app: tauri::AppHandle) -> Result<(), String> {
     if dest.is_file() {
         return Err("a model is already installed".into());
     }
-    std::thread::spawn(move || {
+    // Sweep any stale partial from an interrupted previous attempt.
+    let _ = std::fs::remove_file(dir.join("ggml-base.bin.part"));
+    // spawn_blocking (not a raw std::thread): stays inside tokio's blocking pool
+    // budget and is tied to the runtime's lifecycle on shutdown.
+    tauri::async_runtime::spawn_blocking(move || {
         use std::io::{Read, Write};
         let emit = |recv: u64, total: u64, done: bool, err: Option<String>| {
             crate::events::emit_model_download(&app, recv, total, done, err);

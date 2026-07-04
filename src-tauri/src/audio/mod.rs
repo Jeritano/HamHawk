@@ -25,7 +25,7 @@ pub async fn audio_pipeline(
     mut audio_rx: mpsc::Receiver<AudioFrame>,
     asr_tx: mpsc::Sender<AsrJob>,
 ) {
-    let mut resampler = resample::Resampler16k::new();
+    let mut resampler = resample::resampler_16k();
     let mut vad = vad::Vad::new();
     let mut segmenter = segment::Segmenter::new();
     // Carry leftover samples that don't fill a whole 320-sample frame.

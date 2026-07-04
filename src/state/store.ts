@@ -172,6 +172,13 @@ function loadSquelch(): number {
   return -90;
 }
 
+// Cap the toast queue: an alert storm or a multi-receiver reconnect burst must
+// not grow an unbounded array (transcripts/alertHits are already capped).
+const MAX_TOASTS = 50;
+function pushToast(toasts: Toast[], t: Toast): Toast[] {
+  return [...toasts, t].slice(-MAX_TOASTS);
+}
+
 // Serialize MAIN/SUB channel mutations so setMonitor and setSub can't interleave
 // their check-then-invoke windows and leave backend/frontend (or the audio lanes)
 // diverged. Each call chains onto the previous one.
@@ -224,14 +231,11 @@ export const useStore = create<AppState>((set, get) => ({
       const partial = await invoke<string[]>("partial_recordings");
       if (partial.length) {
         set({
-          toasts: [
-            ...get().toasts,
-            {
-              key: toastSeq++,
-              ruleName: "Incomplete recording",
-              text: `${partial.length} recording(s) may be truncated (app closed mid-record): ${partial.slice(0, 3).join(", ")}${partial.length > 3 ? "…" : ""}`,
-            },
-          ],
+          toasts: pushToast(get().toasts, {
+            key: toastSeq++,
+            ruleName: "Incomplete recording",
+            text: `${partial.length} recording(s) may be truncated (app closed mid-record): ${partial.slice(0, 3).join(", ")}${partial.length > 3 ? "…" : ""}`,
+          }),
         });
       }
     } catch {
@@ -493,8 +497,11 @@ export const useStore = create<AppState>((set, get) => ({
     } else {
       const ok = running || (await get().startReceiver(id));
       if (ok) {
-        set({ activeId: id });
         await get().setMonitor(id); // becomes MAIN audio; others keep running
+        // Commit activeId only if this receiver actually became MAIN — a
+        // competing click serialized behind us in the monitor chain wins, and
+        // activeId must not point at a receiver whose audio lost the race.
+        if (get().monitoredId === id) set({ activeId: id });
       }
     }
   },
@@ -738,20 +745,18 @@ export const useStore = create<AppState>((set, get) => ({
           const rx = get().receivers.find((r) => r.id === id);
           const name = rx?.label || rx?.url || id;
           set({
-            toasts: [
-              ...get().toasts,
-              { key: toastSeq++, ruleName: name, text: reason ? `Reconnecting — ${reason}` : "Reconnecting…" },
-            ],
+            toasts: pushToast(get().toasts, {
+              key: toastSeq++, ruleName: name, text: reason ? `Reconnecting — ${reason}` : "Reconnecting…",
+            }),
           });
         }
         if (status === "error" && get().sessionStatus[id] !== "error") {
           const rx = get().receivers.find((r) => r.id === id);
           const name = rx?.label || rx?.url || id;
           set({
-            toasts: [
-              ...get().toasts,
-              { key: toastSeq++, ruleName: name, text: reason ? `Stopped — ${reason}` : "Stopped (error)" },
-            ],
+            toasts: pushToast(get().toasts, {
+              key: toastSeq++, ruleName: name, text: reason ? `Stopped — ${reason}` : "Stopped (error)",
+            }),
           });
         }
         // Persist the reason while struggling; clear it once Live or cleanly Stopped.
@@ -776,7 +781,7 @@ export const useStore = create<AppState>((set, get) => ({
       const key = toastSeq++;
       set({
         alertHits: [e.payload, ...get().alertHits].slice(0, 200),
-        toasts: [...get().toasts, { key, ruleName: e.payload.rule_name, text: e.payload.text }],
+        toasts: pushToast(get().toasts, { key, ruleName: e.payload.rule_name, text: e.payload.text }),
       });
     });
     // Authoritative recording state from the backend: keeps the REC indicator in
@@ -792,10 +797,9 @@ export const useStore = create<AppState>((set, get) => ({
         if (error) {
           const rx = get().receivers.find((r) => r.id === id);
           set({
-            toasts: [
-              ...get().toasts,
-              { key: toastSeq++, ruleName: rx?.label || rx?.url || id, text: error },
-            ],
+            toasts: pushToast(get().toasts, {
+              key: toastSeq++, ruleName: rx?.label || rx?.url || id, text: error,
+            }),
           });
         }
       }

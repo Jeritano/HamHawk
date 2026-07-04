@@ -25,17 +25,18 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::async_runtime::{spawn, JoinHandle};
 use tauri::AppHandle;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 struct Session {
     tasks: Vec<JoinHandle<()>>,
-    /// Live retune channel into the running source (no reconnect).
-    tune_tx: mpsc::Sender<u64>,
-    /// Live filter / RF-gain control channel (KiwiSDR; no reconnect).
-    ctl_tx: mpsc::Sender<crate::model::RadioCtl>,
-    /// Last-applied control snapshot — re-applied on every reconnect so the
-    /// user's filter/AGC/manual gain doesn't silently vanish on a network drop.
-    last_ctl: Arc<Mutex<Option<crate::model::RadioCtl>>>,
+    /// Live retune into the running source. `watch` = latest-wins: a burst of
+    /// knob ticks can never overflow a queue and silently drop the final value
+    /// (the old capacity-8 mpsc did exactly that during reconnect windows).
+    tune_tx: watch::Sender<u64>,
+    /// Live filter / RF-gain state (KiwiSDR). Holds the full MERGED snapshot, so
+    /// the source can seed it on every (re)connect and apply latest on change —
+    /// user settings survive network drops by construction.
+    ctl_tx: watch::Sender<Option<crate::model::RadioCtl>>,
     /// Cancels detached work (feed HTTP thread + decoder) that abort can't reach.
     cancel: Arc<AtomicBool>,
 }
@@ -214,7 +215,9 @@ impl Orchestrator {
                 ));
             }
         }
-        self.stop_receiver(id);
+        // Restart path: tear down any prior session but PRESERVE monitor/watched
+        // routing so audio resumes seamlessly after updateReceiver/band changes.
+        self.stop_session(id);
         self.modes
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -225,9 +228,8 @@ impl Orchestrator {
         let (pipe_tx, pipe_rx) = mpsc::channel::<AudioFrame>(256);
         let (telem_tx, telem_rx) = mpsc::channel::<SourceTelemetry>(64);
         let (digital_tx, digital_rx) = mpsc::channel::<Vec<crate::digital::DigitalMsg>>(64);
-        let (tune_tx, tune_rx) = mpsc::channel::<u64>(8);
-        let (ctl_tx, ctl_rx) = mpsc::channel::<crate::model::RadioCtl>(8);
-        let last_ctl: Arc<Mutex<Option<crate::model::RadioCtl>>> = Arc::new(Mutex::new(None));
+        let (tune_tx, tune_rx) = watch::channel::<u64>(cfg.freq_hz);
+        let (ctl_tx, ctl_rx) = watch::channel::<Option<crate::model::RadioCtl>>(None);
         let cancel = Arc::new(AtomicBool::new(false));
 
         let mut tasks: Vec<JoinHandle<()>> = Vec::new();
@@ -239,8 +241,7 @@ impl Orchestrator {
             let id = id.to_string();
             let db = self.db.clone();
             let cancel = cancel.clone();
-            let last_ctl = last_ctl.clone();
-            tasks.push(spawn(source_loop(cfg, id, app, raw_tx, telem_tx, tune_rx, ctl_rx, last_ctl, db, cancel)));
+            tasks.push(spawn(source_loop(cfg, id, app, raw_tx, telem_tx, tune_rx, ctl_rx, db, cancel)));
         }
 
         // 2. Tap: spectrum (waterfall) + monitored audio + recording, then forward.
@@ -318,7 +319,7 @@ impl Orchestrator {
         }
         // `tap` is dropped here (not stored) → detached; it self-terminates when
         // the source closes.
-        sessions.insert(id.to_string(), Session { tasks, tune_tx, ctl_tx, last_ctl, cancel });
+        sessions.insert(id.to_string(), Session { tasks, tune_tx, ctl_tx, cancel });
         Ok(())
     }
 
@@ -329,36 +330,68 @@ impl Orchestrator {
             .update_receiver_freq(id, freq_hz)
             .map_err(|e| e.to_string())?;
         if let Some(sess) = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
-            let _ = sess.tune_tx.try_send(freq_hz); // best-effort live retune
+            // watch = latest-wins; a knob burst can't overflow anything and the
+            // final dial position always reaches the source. If the source task
+            // is gone the DB freq applies on the next (re)connect anyway.
+            let _ = sess.tune_tx.send(freq_hz);
         }
         Ok(())
     }
 
-    /// Live filter / RF-gain change on a running receiver (KiwiSDR). Best-effort —
-    /// no-op if the receiver isn't running or the source ignores control messages.
+    /// Live filter / RF-gain change on a running receiver (KiwiSDR). Merges into
+    /// the watch snapshot (latest full state), which the source both applies on
+    /// change and re-seeds from on every reconnect.
     pub fn set_radio_ctl(&self, id: &str, ctl: crate::model::RadioCtl) -> Result<(), String> {
         if let Some(sess) = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
-            // Snapshot the new merged state BEFORE forwarding, so a reconnect that
-            // happens mid-flight re-applies the same values the user just set.
-            {
-                let mut slot = sess.last_ctl.lock().unwrap_or_else(|e| e.into_inner());
-                let merged = match slot.clone() {
-                    Some(prev) => crate::model::RadioCtl {
-                        low_cut: ctl.low_cut.or(prev.low_cut),
-                        high_cut: ctl.high_cut.or(prev.high_cut),
-                        agc: ctl.agc.or(prev.agc),
-                        man_gain: ctl.man_gain.or(prev.man_gain),
-                    },
-                    None => ctl.clone(),
+            sess.ctl_tx.send_modify(|slot| {
+                let prev = slot.clone().unwrap_or_default();
+                let mut m = crate::model::RadioCtl {
+                    low_cut: ctl.low_cut.or(prev.low_cut),
+                    high_cut: ctl.high_cut.or(prev.high_cut),
+                    agc: ctl.agc.or(prev.agc),
+                    man_gain: ctl.man_gain.or(prev.man_gain),
                 };
-                *slot = Some(merged);
-            }
-            let _ = sess.ctl_tx.try_send(ctl);
+                // Clearing semantics (a plain Option::or can't express "unset"):
+                // switching AGC on discards the stale manual gain; setting a manual
+                // gain implies AGC off. Otherwise a reconnect would re-send
+                // agc=1 AND manGain together — undefined KiwiSDR behavior.
+                if ctl.agc == Some(true) {
+                    m.man_gain = None;
+                }
+                if ctl.man_gain.is_some() {
+                    m.agc = Some(false);
+                }
+                *slot = Some(m);
+            });
         }
         Ok(())
     }
 
     pub fn stop_receiver(&self, id: &str) {
+        // Clear audio/spectrum routing for this receiver BEFORE tearing the
+        // session down: the detached audio_tap may still drain an in-flight frame
+        // after the abort, and it must not emit audio/spectrum for a receiver the
+        // UI was just told is Stopped (phantom-live flicker). NOTE: restarts go
+        // through stop_session(false) instead, so routing survives a restart and
+        // audio resumes seamlessly on the same id.
+        {
+            let mut m = self.monitored.lock().unwrap_or_else(|e| e.into_inner());
+            if m.as_deref() == Some(id) {
+                *m = None;
+            }
+        }
+        {
+            let mut s = self.monitored_sub.lock().unwrap_or_else(|e| e.into_inner());
+            if s.as_deref() == Some(id) {
+                *s = None;
+            }
+        }
+        self.watched.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        self.stop_session(id);
+    }
+
+    /// Tear down a session WITHOUT touching monitor/watched routing (restart path).
+    fn stop_session(&self, id: &str) {
         let removed = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         if removed.is_some() {
             events::emit_session(&self.app, id, SessionStatus::Stopped, None);
@@ -818,10 +851,21 @@ fn export_adif(rows: &[TranscriptRow], meta: &HashMap<String, (u64, String)>) ->
 }
 
 fn csv_escape(s: &str) -> String {
+    // Formula-injection guard: decoded off-air text and user labels land in this
+    // file and are opened in Excel/LibreOffice, which execute cells starting with
+    // = + - @ (and tab/CR variants). Prefix a single quote so they render as text.
+    // Done here so every current and future column is covered in one place.
+    let starts_dangerous = matches!(
+        s.as_bytes().first(),
+        Some(b'=') | Some(b'+') | Some(b'-') | Some(b'@') | Some(b'\t') | Some(b'\r')
+    );
+    // Plain numbers ("-7") are data, not formulas — don't mangle the SNR column.
+    let needs_quote_prefix = starts_dangerous && s.parse::<f64>().is_err();
+    let s = if needs_quote_prefix { format!("'{s}") } else { s.to_string() };
     if s.contains(['"', ',', '\n']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
-        s.to_string()
+        s
     }
 }
 
@@ -872,9 +916,8 @@ async fn source_loop(
     app: AppHandle,
     audio_tx: mpsc::Sender<AudioFrame>,
     telem_tx: mpsc::Sender<SourceTelemetry>,
-    mut tune_rx: mpsc::Receiver<u64>,
-    mut ctl_rx: mpsc::Receiver<crate::model::RadioCtl>,
-    last_ctl: Arc<Mutex<Option<crate::model::RadioCtl>>>,
+    mut tune_rx: watch::Receiver<u64>,
+    mut ctl_rx: watch::Receiver<Option<crate::model::RadioCtl>>,
     db: Arc<Db>,
     cancel: Arc<AtomicBool>,
 ) {
@@ -887,10 +930,14 @@ async fn source_loop(
         if let Some(f) = db.get_receiver_freq(&id) {
             cfg.freq_hz = f;
         }
-        // Snapshot of the user's last filter/RF-gain. Re-applied on every reconnect
-        // so a network drop doesn't silently revert the sliders. Passed into the
-        // adapter as an "initial control" so it lands right after handshake.
-        let initial_ctl = last_ctl.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // The watch channel holds the full merged filter/RF-gain snapshot; seed it
+        // into the adapter on every (re)connect so a network drop can't silently
+        // revert the sliders. borrow_and_update marks it seen so the change-arm
+        // doesn't immediately re-fire for the same state.
+        let initial_ctl = ctl_rx.borrow_and_update().clone();
+        // Freq comes from the DB (persisted on every tune); mark the tune watch
+        // seen so the change-arm doesn't re-fire for a value we're already using.
+        let _ = tune_rx.borrow_and_update();
         events::emit_session(&app, &id, SessionStatus::Connecting, None);
         let started = Instant::now();
         let result = match cfg.kind {
@@ -1184,7 +1231,22 @@ async fn digital_pipeline(
         }
     };
 
+    // Every decoder above is built for 12 kHz, but sources don't all deliver it:
+    // KiwiSDR does, scanner feeds decode MP3/AAC at native 22.05/44.1/48 kHz. At
+    // 44.1 kHz every bit/symbol/tone timing is ~3.7x off and CW/RTTY/PSK emit
+    // garbled text — fabricated-looking decodes. Normalize here, once, for all
+    // decoders (same approach as the voice lane's 16 kHz resample).
+    let mut to_12k = crate::audio::resample::StreamResampler::new(12000);
     while let Some(frame) = audio_rx.recv().await {
+        let frame = if frame.sample_rate == 12000 {
+            frame
+        } else {
+            let samples = to_12k.process(&frame.samples, frame.sample_rate);
+            if samples.is_empty() {
+                continue; // sub-block buffered; nothing ready yet
+            }
+            AudioFrame { samples, sample_rate: 12000, ts_ms: frame.ts_ms }
+        };
         let messages = decoder.push(&frame);
         if !messages.is_empty() && digital_tx.send(messages).await.is_err() {
             return;
@@ -1454,6 +1516,18 @@ mod tests {
         assert_eq!(csv_escape("a,b"), "\"a,b\"");
         assert_eq!(csv_escape("he said \"hi\""), "\"he said \"\"hi\"\"\"");
         assert_eq!(csv_escape("line1\nline2"), "\"line1\nline2\"");
+    }
+
+    #[test]
+    fn csv_neutralizes_formula_injection() {
+        // Decoded off-air text / labels must never open as live formulas.
+        assert_eq!(csv_escape("=CALC()"), "'=CALC()");
+        assert_eq!(csv_escape("+cmd|' /C calc'!A0"), "'+cmd|' /C calc'!A0");
+        assert_eq!(csv_escape("@SUM(1,2)"), "\"'@SUM(1,2)\"");
+        assert_eq!(csv_escape("-2+3"), "'-2+3");
+        // Plain negative numbers are data, not formulas — untouched.
+        assert_eq!(csv_escape("-7"), "-7");
+        assert_eq!(csv_escape("-7.5"), "-7.5");
     }
 
     #[test]

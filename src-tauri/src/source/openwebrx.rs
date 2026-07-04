@@ -21,7 +21,7 @@ use crate::model::{ReceiverConfig, SessionStatus};
 use futures::{SinkExt, StreamExt};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
@@ -75,7 +75,7 @@ impl OpenWebRX {
         _telem_tx: mpsc::Sender<TelemetryFrame>,
         app: &AppHandle,
         id: &str,
-        tune_rx: &mut mpsc::Receiver<u64>,
+        tune_rx: &mut watch::Receiver<u64>,
     ) -> Result<(), SourceError> {
         let cfg = self
             .config
@@ -119,6 +119,8 @@ impl OpenWebRX {
         // session abort tears down both halves immediately — no leaked task or
         // half-open connection. A WS Ping is always a valid no-op for the server.
         let mut keepalive = tokio::time::interval(Duration::from_secs(5));
+        // Disarm flag: watch changed() errs once the Session drops the sender.
+        let mut tune_open = true;
 
         let result = loop {
             tokio::select! {
@@ -127,9 +129,11 @@ impl OpenWebRX {
                         break Err(SourceError("keepalive send failed".into()));
                     }
                 }
-                tuned = tune_rx.recv() => {
-                    if let (Some(f), Some(c)) = (tuned, center) {
-                        // Live retune: move the demod offset (no reconnect).
+                res = tune_rx.changed(), if tune_open => {
+                    if res.is_err() { tune_open = false; continue; }
+                    let f = *tune_rx.borrow_and_update();
+                    if let Some(c) = center {
+                        // Live retune: move the demod offset (no reconnect); latest-wins.
                         let offset = f as i64 - c;
                         let params = serde_json::json!({
                             "type": "dspcontrol",
