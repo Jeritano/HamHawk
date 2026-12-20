@@ -300,6 +300,7 @@ Open with **SET**:
 - **Accessibility — color theme** — choose **Default** or a colorblind-safe palette (Deuteranopia / Protanopia / Tritanopia) or **High contrast**. Applies instantly and is remembered. **Larger controls** bumps button/slider sizes.
 - **Whisper model** — a status row shows **Ready / Not installed**. **Download base model** fetches the English base model (`ggml-base.en`, saved as `~/.hamhawk/models/ggml-base.bin`) with a progress bar, or **Choose…** points to a model file you already have. The path is also editable directly.
 - **ASR worker count** — Whisper decode threads (trade speed vs. CPU).
+- **Updates** — shows your version and a **Check for updates** button. HamHawk also checks by itself at launch and every few hours; when a new version exists, a card offers **Install & restart** (or **Later**). It never installs without asking, stops any recording first so the WAV is saved, and only installs updates signed by the HamHawk release key.
 - **Recordings folder** — where WAV files are written. **Choose** picks a folder (click **Save** to apply it); **Reveal in Finder** opens the saved folder. For safety, HamHawk only opens its own folders: `~/.hamhawk` and the saved recordings folder.
 
 ---
@@ -326,6 +327,7 @@ The palette is the fastest way to jump to a channel or run an action without hun
 | **No transcripts** | No Whisper model. Open **Settings** → **Download base model**, or **Choose…** an existing `ggml` file. Audio / waterfall / digital decode still work without it. |
 | **Recording stopped on its own** | A toast reports a write failure (disk full / folder removed) — HamHawk stops + finalizes rather than silently truncating. A startup toast also flags recordings a crash left incomplete. |
 | **Reveal in Finder does nothing** | Click **Save** after choosing a new recordings folder — HamHawk only opens the saved folder (and `~/.hamhawk`). |
+| **"Update failed" in Settings** | Usually offline or GitHub unreachable — try again later. Nothing is changed when an update fails. |
 | **macOS won't open the app** | The download is for Apple Silicon Macs (M1 or later). Get it from the [Releases page](https://github.com/Jeritano/HamHawk/releases/latest); Intel Macs need a build from source. |
 | **Police bands won't tune** | They're **reference only** — HF SDR nodes can't receive VHF/UHF/P25. Add a scanner-feed source instead. |
 | **A scanner feed won't tune** | Feeds are fixed streams, not SDRs — tuning/scan don't apply. |

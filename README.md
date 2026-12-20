@@ -20,8 +20,10 @@
 - Signed with a Developer ID and notarized by Apple, so it opens without Gatekeeper warnings.
 - Open the DMG and drag **HamHawk** to **Applications**. Your memories, logs, exports and recordings
   live in `~/.hamhawk`.
-- No auto-update yet: download new versions from the
-  [Releases page](https://github.com/Jeritano/HamHawk/releases).
+- **Auto-update** (from 0.1.1): HamHawk checks for a new release at launch and every few hours, and
+  offers **Install & restart** — it never installs without asking. Updates are signed and verified
+  before install. You can also check from **Settings → Updates**. (0.1.0 has no updater; download
+  0.1.1 once by hand.)
 
 ## What it does
 
@@ -68,6 +70,7 @@ Prerequisites: Node.js 20+, a stable Rust toolchain, and (on macOS) the Xcode Co
 npm install
 npm run tauri dev       # run the app in development
 npm run tauri build     # build a release .app / .dmg into src-tauri/target/release/bundle/
+                        # (signing update artifacts needs TAURI_SIGNING_PRIVATE_KEY; see below)
 ```
 
 Checks:
@@ -82,6 +85,26 @@ npx tsc --noEmit             # type-check
 Voice transcription needs a ggml Whisper model at `~/.hamhawk/models/ggml-base.bin`. Open
 **Settings** to see model status and **download** the base model (or pick your own file). Without a
 model, audio + waterfall + digital decode still work; only voice transcription is disabled.
+
+## Releasing
+
+Each GitHub release must carry the notarized DMG **and** the updater files, or installed copies won't
+see it:
+
+1. Bump the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
+2. Build with the Apple notarization variables and the update-signing key
+   (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) set:
+   `npx tauri build --bundles app,dmg`. Then notarize and staple the DMG
+   (`xcrun notarytool submit … --wait`, `xcrun stapler staple …`).
+3. Write `latest.json` with `version`, `notes`, `pub_date` and
+   `platforms.darwin-aarch64.{signature,url}` — the signature is the contents of
+   `HamHawk.app.tar.gz.sig`, the URL points at the `.app.tar.gz` on the release.
+4. `gh release create v<version>` with the DMG, `HamHawk_<version>_aarch64.app.tar.gz`, its `.sig`,
+   and `latest.json`. The app reads
+   `https://github.com/Jeritano/HamHawk/releases/latest/download/latest.json`.
+
+The update-signing private key must be kept safe and backed up: without it, no future update can be
+signed and installed copies will refuse unsigned ones.
 
 ## Stack
 
