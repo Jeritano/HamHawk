@@ -58,12 +58,12 @@ function terminatorPath(now: Date): string {
 /** Offline equirectangular map: land + country borders, continent labels, a live
  *  day/night terminator, and plotted points (no external tiles). */
 export function WorldMap({ points }: { points: MapPoint[] }) {
-  const [, setTick] = useState(0);
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 60_000); // advance the terminator
+    const id = setInterval(() => setNow(new Date()), 60_000); // advance the terminator
     return () => clearInterval(id);
   }, []);
-  const night = terminatorPath(new Date());
+  const night = terminatorPath(now);
 
   const lons = [];
   for (let l = -180; l <= 180; l += 30) lons.push(l);
