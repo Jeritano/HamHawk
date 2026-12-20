@@ -4,7 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 
 export default tseslint.config(
   // Lint the app source only — not build output, the Rust tree, or sibling projects.
-  { ignores: ["dist/", "src-tauri/", "target/", "node_modules/", "supplywatch/", "*.config.js"] },
+  { ignores: ["dist/", "src-tauri/", "target/", "node_modules/", "*.config.js"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

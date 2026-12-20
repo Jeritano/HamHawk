@@ -25,7 +25,3 @@ models/
 *.swp
 .idea
 .vscode
-
-# TypeScript incremental build info
-*.tsbuildinfo
-.next
