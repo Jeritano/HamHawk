@@ -40,7 +40,7 @@ impl Db {
     /// reads it back), transcripts+FTS and alert hits append unbounded. Errors are
     /// logged, never fatal — retention must not block launch.
     fn retention(conn: &Connection) {
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = jiff::Timestamp::now().as_millisecond();
         let day = 86_400_000i64;
         // Telemetry: 30 days is generous for a table nothing reads.
         if let Err(e) = conn.execute("DELETE FROM telemetry WHERE ts < ?1", params![now - 30 * day]) {
@@ -112,7 +112,7 @@ impl Db {
                kind=excluded.kind, url=excluded.url, label=excluded.label, freq_hz=excluded.freq_hz, \
                mode=excluded.mode, lane=excluded.lane, antenna=excluded.antenna, region=excluded.region, \
                enabled=excluded.enabled",
-            params![id, kind, url, label, freq_hz, mode, lane, antenna, region, chrono::Utc::now().timestamp_millis()],
+            params![id, kind, url, label, freq_hz, mode, lane, antenna, region, jiff::Timestamp::now().as_millisecond()],
         )?;
         Ok(())
     }
@@ -341,7 +341,7 @@ impl Db {
         conn.execute(
             "INSERT OR REPLACE INTO bookmark (id,label,kind,url,freq_hz,mode,lane,created_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-            params![id, label, kind, url, freq_hz, mode, lane, chrono::Utc::now().timestamp_millis()],
+            params![id, label, kind, url, freq_hz, mode, lane, jiff::Timestamp::now().as_millisecond()],
         )?;
         Ok(())
     }

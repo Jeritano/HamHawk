@@ -512,7 +512,7 @@ impl Orchestrator {
 
         let dir = data_dir().join("exports");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
+        let ts = jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S");
         let path = dir.join(format!("hamhawk-log-{ts}.{ext}"));
         std::fs::write(&path, body).map_err(|e| e.to_string())?;
         Ok(path.to_string_lossy().to_string())
@@ -823,10 +823,10 @@ fn export_adif(rows: &[TranscriptRow], meta: &HashMap<String, (u64, String)>) ->
     );
     for t in rows {
         let freq_hz = meta.get(&t.receiver_id).map(|(f, _)| *f).unwrap_or(0);
-        let dt = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(t.ts_start)
-            .unwrap_or_default();
-        let date = dt.format("%Y%m%d").to_string();
-        let time = dt.format("%H%M%S").to_string();
+        let dt = jiff::Timestamp::from_millisecond(t.ts_start)
+            .unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+        let date = dt.strftime("%Y%m%d").to_string();
+        let time = dt.strftime("%H%M%S").to_string();
         let call = find_callsign(&t.text_en).unwrap_or_default();
         let grid = find_grid(&t.text_en).unwrap_or_default();
         let freq_mhz = if freq_hz > 0 { format!("{:.6}", freq_hz as f64 / 1e6) } else { String::new() };
@@ -874,14 +874,14 @@ fn export_csv(rows: &[TranscriptRow], meta: &HashMap<String, (u64, String)>) -> 
         String::from("timestamp_utc,station,freq_mhz,mode,lane,snr_db,callsign,grid,text\n");
     for t in rows {
         let (freq_hz, label) = meta.get(&t.receiver_id).cloned().unwrap_or((0, t.receiver_id.clone()));
-        let dt = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(t.ts_start)
-            .unwrap_or_default();
+        let dt = jiff::Timestamp::from_millisecond(t.ts_start)
+            .unwrap_or(jiff::Timestamp::UNIX_EPOCH);
         let lane = match t.lane {
             Lane::Voice => "voice",
             Lane::Digital => "digital",
         };
         let cols = [
-            dt.format("%Y-%m-%d %H:%M:%S").to_string(),
+            dt.strftime("%Y-%m-%d %H:%M:%S").to_string(),
             label,
             if freq_hz > 0 { format!("{:.6}", freq_hz as f64 / 1e6) } else { String::new() },
             t.mode.clone(),
@@ -1171,7 +1171,7 @@ fn open_wav(dir: &str, name: &str, sample_rate: u32) -> Option<hound::WavWriter<
         log::error!("failed to create recordings dir {}: {e}", dir.display());
         return None;
     }
-    let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let ts = jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S");
     let path = dir.join(format!("{}-{ts}.wav", sanitize_name(name)));
     let spec = hound::WavSpec {
         channels: 1,
@@ -1590,5 +1590,18 @@ mod tests {
         let meta = HashMap::new();
         let s = export_csv(&[t], &meta);
         assert!(s.lines().nth(1).unwrap().contains(",N/A,"));
+    }
+
+    #[test]
+    fn export_timestamps_are_utc() {
+        // 2024-03-05 06:07:08.900 UTC
+        let mut t = drow("CQ K1ABC FN42");
+        t.ts_start = 1_709_618_828_900;
+        let meta = HashMap::new();
+        let csv = export_csv(&[t.clone()], &meta);
+        assert!(csv.lines().nth(1).unwrap().starts_with("2024-03-05 06:07:08,"));
+        let adif = export_adif(&[t], &meta);
+        assert!(adif.contains("<QSO_DATE:8>20240305"));
+        assert!(adif.contains("<TIME_ON:6>060708"));
     }
 }
