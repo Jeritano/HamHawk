@@ -85,6 +85,8 @@ The window is laid out like a radio face, in three columns:
 
 ## 3. Quick start
 
+**Install:** download the latest `.dmg` from the [Releases page](https://github.com/Jeritano/HamHawk/releases/latest) (macOS on Apple Silicon), open it, and drag **HamHawk** to **Applications**. It's signed and notarized, so it opens normally. Everything HamHawk saves lives in `~/.hamhawk`.
+
 1. **Add a receiver** (or use the seeded ones). Click **ADD** → choose **KiwiSDR**, paste a node URL, give it a label/frequency/mode, save. HamHawk also ships with ~20 real public channels in **Memory**.
 2. **Click a Memory channel** (right column) or a **Band** (left rail). That single click starts the receiver and you hear it — it becomes **MAIN**. The channel shows an **ON AIR** tag.
 3. **Tune** with the big **MAIN TUNING** knob — drag up/down or scroll the wheel. The frequency retunes live (no reconnect).
@@ -177,7 +179,7 @@ The **round REC button** sits on the lower-right face of the MAIN TUNING knob.
 
 - Click it to **start** recording the MAIN receiver to a **WAV** file — the button presses in and glows red.
 - Click again to **stop** — the file is finalized.
-- Recordings are written to the folder set in **Settings → Recordings folder** (a sensible default is used if you don't set one). Use **Reveal** in Settings to open it.
+- Recordings are written to the folder set in **Settings → Recordings folder** (default: `~/.hamhawk/recordings`). Use **Reveal in Finder** in Settings to open it.
 
 ---
 
@@ -211,7 +213,7 @@ The soft-keys along the bottom of the LCD switch the center display:
 
 Only on-screen waterfalls compute their FFT, so off-screen receivers don't waste CPU on spectrum. The spectrum trace and waterfall keep headroom above strong signals, so peaks show their shape instead of clipping flat at the top.
 
-**Exporting your log:** in **LOG**, **Export ADIF** writes an `.adi` (with parsed CALL / GRIDSQUARE / BAND, digital lane only) and **Export CSV** writes everything (time, station, freq, mode, S/N, callsign, grid, text) to `~/.hamhawk/exports/`. The file opens after export. Callsign/grid are best-effort parses of decoded text — useful for a glance, not authoritative.
+**Exporting your log:** in **LOG**, **Export ADIF** writes an `.adi` (with parsed CALL / GRIDSQUARE / BAND, digital lane only) and **Export CSV** writes everything (time, station, freq, mode, S/N, callsign, grid, text) to `~/.hamhawk/exports/`. The file opens in its default app after export (e.g. CSV in Numbers or Excel). Callsign/grid are best-effort parses of decoded text — useful for a glance, not authoritative.
 
 ---
 
@@ -296,9 +298,9 @@ A single shared Whisper context serves **all** receivers; the number of worker t
 Open with **SET**:
 
 - **Accessibility — color theme** — choose **Default** or a colorblind-safe palette (Deuteranopia / Protanopia / Tritanopia) or **High contrast**. Applies instantly and is remembered. **Larger controls** bumps button/slider sizes.
-- **Whisper model** — a status row shows **Ready / Not installed**. **Download base model** fetches `ggml-base.en` into `~/.hamhawk/models/` with a progress bar, or **Choose…** points to a model file you already have. The path is also editable directly.
+- **Whisper model** — a status row shows **Ready / Not installed**. **Download base model** fetches the English base model (`ggml-base.en`, saved as `~/.hamhawk/models/ggml-base.bin`) with a progress bar, or **Choose…** points to a model file you already have. The path is also editable directly.
 - **ASR worker count** — Whisper decode threads (trade speed vs. CPU).
-- **Recordings folder** — where WAV files are written. **Choose** picks a folder; **Reveal** opens the current one in Finder.
+- **Recordings folder** — where WAV files are written. **Choose** picks a folder (click **Save** to apply it); **Reveal in Finder** opens the saved folder. For safety, HamHawk only opens its own folders: `~/.hamhawk` and the saved recordings folder.
 
 ---
 
@@ -323,6 +325,8 @@ The palette is the fastest way to jump to a channel or run an action without hun
 | **SUB cell shows "RECENT DECODES"** | That's the no-SUB state — it lists recent digital decodes. **Right-click** a Memory channel to assign a SUB and the cell becomes the SUB meter. |
 | **No transcripts** | No Whisper model. Open **Settings** → **Download base model**, or **Choose…** an existing `ggml` file. Audio / waterfall / digital decode still work without it. |
 | **Recording stopped on its own** | A toast reports a write failure (disk full / folder removed) — HamHawk stops + finalizes rather than silently truncating. A startup toast also flags recordings a crash left incomplete. |
+| **Reveal in Finder does nothing** | Click **Save** after choosing a new recordings folder — HamHawk only opens the saved folder (and `~/.hamhawk`). |
+| **macOS won't open the app** | The download is for Apple Silicon Macs (M1 or later). Get it from the [Releases page](https://github.com/Jeritano/HamHawk/releases/latest); Intel Macs need a build from source. |
 | **Police bands won't tune** | They're **reference only** — HF SDR nodes can't receive VHF/UHF/P25. Add a scanner-feed source instead. |
 | **A scanner feed won't tune** | Feeds are fixed streams, not SDRs — tuning/scan don't apply. |
 | **Scan won't start** | Scanning needs a tunable SDR VFO selected as MAIN (not a feed). |

@@ -1,5 +1,7 @@
 # HamScope — Engineering Design Document
 
+> **Status (2026-12):** this is the original design brief, kept for history. The app shipped as **HamHawk**; the open choices were settled as `rusqlite` (store) and `zustand` (UI state). For current features, install and build steps, see the [README](README.md) and the [User's Manual](USER_MANUAL.md).
+
 > **Audience:** an autonomous coding model (e.g. Claude Code) that will implement this project.
 > **Working name:** HamScope (rename freely; it is referenced only as the repo/app id `hamscope`).
 > **Goal of this doc:** be precise and unambiguous enough that the implementer can build phase-by-phase without re-deriving decisions. Where a detail is intentionally deferred, it is marked `OPEN`.

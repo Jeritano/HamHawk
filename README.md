@@ -11,6 +11,18 @@
 
 ---
 
+## Download
+
+**[Download the latest release](https://github.com/Jeritano/HamHawk/releases/latest)** — `HamHawk_<version>_aarch64.dmg`.
+
+- **Requires** macOS on Apple Silicon (M1 or later). Intel Macs, Windows and Linux have no prebuilt
+  download yet; build from source (below).
+- Signed with a Developer ID and notarized by Apple, so it opens without Gatekeeper warnings.
+- Open the DMG and drag **HamHawk** to **Applications**. Your memories, logs, exports and recordings
+  live in `~/.hamhawk`.
+- No auto-update yet: download new versions from the
+  [Releases page](https://github.com/Jeritano/HamHawk/releases).
+
 ## What it does
 
 - **Rig-style desktop UI** (Tauri 2 + React + Rust): analog MAIN S-meter, spectrum + waterfall
@@ -48,11 +60,23 @@ The chassis is built on a small set of tokens so the geometry stays cohesive:
 
 📖 **[User's Manual](USER_MANUAL.md)** — full guide to the rig: dual receive, tuning, scanning, decoders, recording, and more.
 
-## Build & run
+## Build from source
+
+Prerequisites: Node.js 20+, a stable Rust toolchain, and (on macOS) the Xcode Command Line Tools.
 
 ```bash
 npm install
-cargo tauri dev      # or: npm run tauri dev
+npm run tauri dev       # run the app in development
+npm run tauri build     # build a release .app / .dmg into src-tauri/target/release/bundle/
+```
+
+Checks:
+
+```bash
+npm test                     # frontend unit tests (Vitest)
+npm run lint                 # oxlint
+npx tsc --noEmit             # type-check
+(cd src-tauri && cargo test) # Rust core tests
 ```
 
 Voice transcription needs a ggml Whisper model at `~/.hamhawk/models/ggml-base.bin`. Open
@@ -61,8 +85,8 @@ model, audio + waterfall + digital decode still work; only voice transcription i
 
 ## Stack
 
-Tauri 2 · React + TypeScript (Vite) · Rust core (Tokio, rusqlite, rustfft, rubato, whisper-rs) ·
-vendored `ft8_lib` (C, FFI).
+Tauri 2 · React 19 + TypeScript (Vite, zustand) · Rust core (Tokio, rusqlite/SQLite, rustfft, rubato,
+whisper-rs, jiff) · vendored `ft8_lib` (C, FFI). Tests with Vitest and `cargo test`; lint with oxlint.
 
 ## Notes
 
