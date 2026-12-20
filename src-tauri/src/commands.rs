@@ -289,6 +289,19 @@ pub fn recordings_dir(orchestrator: State<'_, Orchestrator>) -> String {
     orchestrator.recordings_dir()
 }
 
+/// Open one of HamHawk's own folders or files (exports, recordings) in the
+/// file manager. Paths outside ~/.hamhawk and the saved recordings folder are
+/// refused; see `open_path::resolve`.
+#[tauri::command]
+pub fn open_path(path: String, orchestrator: State<'_, Orchestrator>) -> Result<(), String> {
+    let roots = [
+        crate::store::db::data_dir(),
+        std::path::PathBuf::from(orchestrator.recordings_dir()),
+    ];
+    let action = crate::open_path::resolve(&path, &roots)?;
+    crate::open_path::launch(&action)
+}
+
 #[tauri::command]
 pub fn running_ids(orchestrator: State<'_, Orchestrator>) -> Vec<String> {
     orchestrator.running_ids()

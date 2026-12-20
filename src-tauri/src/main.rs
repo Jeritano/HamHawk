@@ -6,6 +6,7 @@ mod commands;
 mod digital;
 mod events;
 mod model;
+mod open_path;
 mod orchestrator;
 mod source;
 mod store;
@@ -19,7 +20,6 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let db = Db::open().map_err(|e| e.to_string())?;
             app.manage(Orchestrator::new(db, app.handle().clone()));
@@ -51,6 +51,7 @@ fn main() {
             commands::recording_ids,
             commands::recordings_dir,
             commands::running_ids,
+            commands::open_path,
             commands::add_bookmark,
             commands::list_bookmarks,
             commands::remove_bookmark,

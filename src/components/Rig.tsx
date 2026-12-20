@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { invoke } from "@tauri-apps/api/core";
 import { useStore, type ReceiverConfig } from "../state/store";
 import { Waterfall } from "./Waterfall";
 import { SpectrumTrace } from "./SpectrumTrace";
@@ -740,7 +740,7 @@ function LogView() {
     setBusy(false);
     if (path) {
       setLast(path);
-      openPath(path).catch(() => {});
+      invoke("open_path", { path }).catch(() => {});
     }
   };
   return (

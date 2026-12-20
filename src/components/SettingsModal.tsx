@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { useStore } from "../state/store";
 import {
   THEMES,
@@ -97,7 +96,7 @@ export function SettingsModal() {
 
   const revealFolder = async () => {
     const dir = settings.recording_dir || effectiveDir;
-    if (dir) await openPath(dir).catch(() => {});
+    if (dir) await invoke("open_path", { path: dir }).catch(() => {});
   };
 
   return (

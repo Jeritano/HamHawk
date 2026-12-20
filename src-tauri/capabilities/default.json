@@ -10,7 +10,6 @@
     "core:window:allow-start-dragging",
     "core:window:allow-start-resize-dragging",
     "core:app:default",
-    "dialog:default",
-    "opener:default"
+    "dialog:default"
   ]
 }
