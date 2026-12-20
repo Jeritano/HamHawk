@@ -20,6 +20,8 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let db = Db::open().map_err(|e| e.to_string())?;
             app.manage(Orchestrator::new(db, app.handle().clone()));

@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { getVersion } from "@tauri-apps/api/app";
 import { useStore } from "../state/store";
+import { useUpdater } from "../lib/updater";
 import {
   THEMES,
   getTheme,
@@ -230,6 +232,7 @@ export function SettingsModal() {
               disabled. Default: <code>~/.hamhawk/models/ggml-base.bin</code>.
             </div>
           </div>
+          <UpdatesSection />
         </div>
         <div className="foot">
           <button className="btn" onClick={() => setOpen(false)}>Cancel</button>
@@ -237,6 +240,65 @@ export function SettingsModal() {
             {saving ? "Saving…" : "Save"}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function UpdatesSection() {
+  const [current, setCurrent] = useState("");
+  const phase = useUpdater((s) => s.phase);
+  const version = useUpdater((s) => s.version);
+  const error = useUpdater((s) => s.error);
+  const progress = useUpdater((s) => s.progress);
+  const check = useUpdater((s) => s.check);
+  const install = useUpdater((s) => s.install);
+  useEffect(() => {
+    getVersion().then(setCurrent).catch(() => {});
+  }, []);
+  const pct =
+    progress && progress.total > 0 ? Math.round((progress.received / progress.total) * 100) : null;
+  const status =
+    phase === "checking"
+      ? "Checking…"
+      : phase === "current"
+        ? "HamHawk is up to date."
+        : phase === "available"
+          ? `Version ${version} is available.`
+          : phase === "installing"
+            ? pct !== null
+              ? `Downloading ${version}… ${pct}%`
+              : `Downloading ${version}…`
+            : phase === "error"
+              ? `Update failed — ${error}`
+              : "HamHawk checks for updates automatically.";
+  return (
+    <div>
+      <div className="row" style={{ marginBottom: 6 }}>
+        <label className="fld" style={{ margin: 0 }}>Updates</label>
+        <span className="spacer" />
+        {current && <span className="faint" style={{ fontSize: 11 }}>Version {current}</span>}
+      </div>
+      <div className="row">
+        <button
+          className="btn sm"
+          disabled={phase === "checking" || phase === "installing"}
+          onClick={() => check(true)}
+        >
+          Check for updates
+        </button>
+        {(phase === "available" || (phase === "error" && version)) && (
+          <button className="btn sm primary" onClick={install}>
+            Install &amp; restart
+          </button>
+        )}
+        <span className="spacer" />
+      </div>
+      <div
+        className="faint"
+        style={{ fontSize: 11, marginTop: 6, color: phase === "error" ? "var(--red)" : undefined }}
+      >
+        {status}
       </div>
     </div>
   );

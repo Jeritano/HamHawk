@@ -392,6 +392,8 @@ label.fld { display: block; font-size: 11px; color: var(--label); margin: 0 0 4p
 .toast-wrap { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
 .toast { background: var(--chassis); border: 1px solid #000; border-left: 3px solid var(--amber); border-radius: 7px; padding: 10px 14px; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.5); max-width: 320px; }
 .toast .rn { color: var(--amber); font-weight: 700; font-size: 11px; text-transform: uppercase; }
+.toast.update-card { border-left-color: var(--teal); }
+.toast.update-card .rn { color: var(--teal); }
 .err-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: 14px; background: #2a1414; border: 1px solid #50313b; color: var(--red); padding: 7px 14px; font-size: 12.5px; border-radius: 8px; z-index: 55; }
 .muted { color: var(--label); } .faint { color: var(--faint); } .spacer { flex: 1; } .row { display: flex; align-items: center; gap: 8px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; display: inline-block; }

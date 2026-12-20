@@ -6,6 +6,7 @@ import { SettingsModal } from "./components/SettingsModal";
 import { AddReceiverModal } from "./components/AddReceiverModal";
 import { BestPicker } from "./components/BestPicker";
 import { EditMemoryModal } from "./components/EditMemoryModal";
+import { startUpdateChecks, useUpdater } from "./lib/updater";
 
 export default function App() {
   const setPaletteOpen = useStore((s) => s.setPaletteOpen);
@@ -27,6 +28,8 @@ export default function App() {
       un.then((f) => f());
     };
   }, [loadAll, initListeners]);
+
+  useEffect(() => startUpdateChecks(), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -85,15 +88,53 @@ function Toasts() {
       live.clear();
     };
   }, []);
-  if (toasts.length === 0) return null;
+  const updatePhase = useUpdater((s) => s.phase);
+  const updateDismissed = useUpdater((s) => s.dismissed);
+  const showUpdate =
+    updatePhase === "installing" || (updatePhase === "available" && !updateDismissed);
+  if (toasts.length === 0 && !showUpdate) return null;
   return (
     <div className="toast-wrap">
+      {showUpdate && <UpdateCard />}
       {toasts.map((t) => (
         <div className="toast" key={t.key} onClick={() => dismiss(t.key)}>
           <div className="rn">⚠ {t.ruleName}</div>
           <div>{t.text}</div>
         </div>
       ))}
+    </div>
+  );
+}
+
+function UpdateCard() {
+  const phase = useUpdater((s) => s.phase);
+  const version = useUpdater((s) => s.version);
+  const progress = useUpdater((s) => s.progress);
+  const install = useUpdater((s) => s.install);
+  const dismiss = useUpdater((s) => s.dismiss);
+  const installing = phase === "installing";
+  const pct =
+    progress && progress.total > 0 ? Math.round((progress.received / progress.total) * 100) : null;
+  return (
+    <div className="toast update-card" role="status">
+      <div className="rn">Update available</div>
+      <div>
+        HamHawk {version} is ready to install.
+        {installing && (
+          <span className="faint"> {pct !== null ? `Downloading… ${pct}%` : "Downloading…"}</span>
+        )}
+      </div>
+      <div className="row" style={{ marginTop: 8 }}>
+        <span className="spacer" />
+        {!installing && (
+          <button className="btn sm" onClick={dismiss}>
+            Later
+          </button>
+        )}
+        <button className="btn sm primary" disabled={installing} onClick={install}>
+          {installing ? "Installing…" : "Install & restart"}
+        </button>
+      </div>
     </div>
   );
 }
